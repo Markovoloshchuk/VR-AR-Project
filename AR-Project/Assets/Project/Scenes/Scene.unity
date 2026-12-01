@@ -676,7 +676,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AutoBounce
   bounceInterval: 1.2
-  bounceImpulse: 5.5
+  bounceImpulse: 20
 --- !u!114 &1845333271
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -690,7 +690,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AutoRotate
   localTorque: {x: 0, y: 10, z: 0}
-  maxAngularSpeed: 10
+  maxAngularSpeed: 40
 --- !u!1001 &1336715989364772665
 PrefabInstance:
   m_ObjectHideFlags: 0
