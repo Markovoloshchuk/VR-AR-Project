@@ -29,10 +29,25 @@ public sealed class AnimalPlacementController : MonoBehaviour
     private float raycastDistance = 100f;
 
 
-    [Header("Keyboard Settings")]
+    [Header("Keyboard Movement Settings")]
 
     [SerializeField, Min(0.01f)]
     private float keyboardMoveSpeed = 0.5f;
+
+
+    [Header("Scaling Settings")]
+
+    [SerializeField, Min(0.01f)]
+    private float minimumObjectScale = 0.05f;
+
+    [SerializeField, Min(0.01f)]
+    private float maximumObjectScale = 0.8f;
+
+    [SerializeField, Min(0.01f)]
+    private float keyboardScaleSpeed = 1f;
+
+    [SerializeField, Min(0.0001f)]
+    private float mouseScrollSensitivity = 0.001f;
 
 
     // Stores AR raycast results.
@@ -51,8 +66,15 @@ public sealed class AnimalPlacementController : MonoBehaviour
     private int activeTouchId = -1;
 
 
-    // Keeps the original position and rotation
-    // relative to the AR plane while dragging.
+    // Pinch gesture state.
+    private bool isPinching;
+
+    private float initialPinchDistance;
+
+    private Vector3 initialPinchScale;
+
+
+    // Dragging offsets.
     private Vector3 dragPositionOffset;
 
     private Quaternion dragRotationOffset =
@@ -65,20 +87,17 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
     private void Awake()
     {
-        // Automatically find ARRaycastManager
-        // if it was not assigned manually.
+        // Find ARRaycastManager if not assigned manually.
         if (raycastManager == null)
         {
             raycastManager = GetComponent<ARRaycastManager>();
         }
 
-
-        // Automatically find the AR camera.
+        // Find the AR camera automatically.
         if (arCamera == null)
         {
             arCamera = Camera.main;
         }
-
 
         if (raycastManager == null)
         {
@@ -88,7 +107,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             );
         }
 
-
         if (arCamera == null)
         {
             Debug.LogError(
@@ -97,7 +115,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             );
         }
 
-
         if (animalPrefab == null)
         {
             Debug.LogError(
@@ -105,6 +122,16 @@ public sealed class AnimalPlacementController : MonoBehaviour
                 this
             );
         }
+    }
+
+
+    private void OnValidate()
+    {
+        // Keep maximum scale equal to or greater than minimum scale.
+        maximumObjectScale = Mathf.Max(
+            maximumObjectScale,
+            minimumObjectScale
+        );
     }
 
 
@@ -117,19 +144,26 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return;
         }
 
+        // Pinch input has priority over single-finger input.
+        bool pinchHandled = HandlePinchInput();
 
-        // Handle mobile touchscreen input.
-        HandleTouchInput();
+        if (!pinchHandled)
+        {
+            HandleTouchInput();
+        }
 
-
-        // Handle mouse input in Unity Editor.
+        // Mouse controls.
         HandleMouseInput();
+        HandleMouseScaleInput();
 
-
-        // Handle keyboard input in Unity Editor.
+        // Keyboard controls.
         HandleKeyboardInput();
     }
 
+
+    // --------------------------------------------------
+    // TOUCH INPUT
+    // --------------------------------------------------
 
     private void HandleTouchInput()
     {
@@ -138,9 +172,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return;
         }
 
-
         var touch = Touchscreen.current.primaryTouch;
-
 
         // Start interaction when the screen is touched.
         if (touch.press.wasPressedThisFrame)
@@ -151,7 +183,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
                 touch.touchId.ReadValue()
             );
         }
-
 
         // Move the animal while the finger is held.
         if (isDragging &&
@@ -164,7 +195,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             );
         }
 
-
         // Stop dragging when the finger is released.
         if (isDragging &&
             dragStartedWithTouch &&
@@ -175,6 +205,150 @@ public sealed class AnimalPlacementController : MonoBehaviour
     }
 
 
+    // --------------------------------------------------
+    // PINCH TO ZOOM
+    // --------------------------------------------------
+
+    private bool HandlePinchInput()
+    {
+        if (Touchscreen.current == null)
+        {
+            isPinching = false;
+            return false;
+        }
+
+        Vector2 firstTouchPosition = Vector2.zero;
+        Vector2 secondTouchPosition = Vector2.zero;
+
+        int firstTouchId = -1;
+        int secondTouchId = -1;
+
+        int activeTouchCount = 0;
+
+        // Find the first two active touches.
+        foreach (var touch in Touchscreen.current.touches)
+        {
+            if (!touch.press.isPressed)
+            {
+                continue;
+            }
+
+            if (activeTouchCount == 0)
+            {
+                firstTouchPosition = touch.position.ReadValue();
+                firstTouchId = touch.touchId.ReadValue();
+            }
+            else if (activeTouchCount == 1)
+            {
+                secondTouchPosition = touch.position.ReadValue();
+                secondTouchId = touch.touchId.ReadValue();
+            }
+
+            activeTouchCount++;
+        }
+
+        // Pinch requires exactly two or more active touches.
+        if (activeTouchCount < 2)
+        {
+            if (isPinching)
+            {
+                isPinching = false;
+                initialPinchDistance = 0f;
+
+                Debug.Log("Pinch gesture finished.");
+            }
+
+            return false;
+        }
+
+        // Do not scale if no animal has been placed.
+        if (placedAnimal == null)
+        {
+            isPinching = false;
+            return true;
+        }
+
+        // Ignore gestures performed over UI elements.
+        if (IsPointerOverUI(
+                firstTouchPosition,
+                true,
+                firstTouchId) ||
+            IsPointerOverUI(
+                secondTouchPosition,
+                true,
+                secondTouchId))
+        {
+            isPinching = false;
+            return true;
+        }
+
+        // Calculate the distance between two fingers.
+        float currentDistance = Vector2.Distance(
+            firstTouchPosition,
+            secondTouchPosition
+        );
+
+        if (currentDistance < 0.001f)
+        {
+            return true;
+        }
+
+        // Initialize the gesture when it starts.
+        if (!isPinching)
+        {
+            isPinching = true;
+
+            // Stop dragging while using two fingers.
+            isDragging = false;
+            dragStartedWithTouch = false;
+            activeTouchId = -1;
+
+            initialPinchDistance = currentDistance;
+
+            initialPinchScale =
+                placedAnimal.transform.localScale;
+
+            Debug.Log("Pinch gesture started.");
+
+            return true;
+        }
+
+        if (initialPinchDistance <= 0f ||
+            initialPinchScale.x <= 0f)
+        {
+            return true;
+        }
+
+        // Calculate how much the distance between fingers changed.
+        float scaleMultiplier =
+            currentDistance / initialPinchDistance;
+
+        // Calculate the new scale using the original pinch scale.
+        float targetScale =
+            initialPinchScale.x * scaleMultiplier;
+
+        // Limit the object size.
+        targetScale = Mathf.Clamp(
+            targetScale,
+            minimumObjectScale,
+            maximumObjectScale
+        );
+
+        // Preserve the original scale proportions.
+        float finalMultiplier =
+            targetScale / initialPinchScale.x;
+
+        placedAnimal.transform.localScale =
+            initialPinchScale * finalMultiplier;
+
+        return true;
+    }
+
+
+    // --------------------------------------------------
+    // MOUSE INPUT
+    // --------------------------------------------------
+
     private void HandleMouseInput()
     {
         if (Mouse.current == null)
@@ -182,9 +356,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return;
         }
 
-
         var mouse = Mouse.current;
-
 
         // Start interaction with the left mouse button.
         if (mouse.leftButton.wasPressedThisFrame)
@@ -196,7 +368,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             );
         }
 
-
         // Move the animal while the mouse button is held.
         if (isDragging &&
             !dragStartedWithTouch &&
@@ -206,7 +377,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
                 mouse.position.ReadValue()
             );
         }
-
 
         // Stop dragging when the mouse button is released.
         if (isDragging &&
@@ -218,18 +388,54 @@ public sealed class AnimalPlacementController : MonoBehaviour
     }
 
 
-    private void HandleKeyboardInput()
+    private void HandleMouseScaleInput()
     {
-        if (placedAnimal == null ||
-            Keyboard.current == null ||
+        if (Mouse.current == null ||
+            placedAnimal == null ||
             isDragging)
         {
             return;
         }
 
+        // Ignore scrolling over UI.
+        if (EventSystem.current != null &&
+            EventSystem.current.IsPointerOverGameObject())
+        {
+            return;
+        }
+
+        float scrollDelta =
+            Mouse.current.scroll.ReadValue().y;
+
+        if (Mathf.Abs(scrollDelta) < 0.01f)
+        {
+            return;
+        }
+
+        // Convert mouse scroll movement into a scale multiplier.
+        float scaleMultiplier = Mathf.Exp(
+            scrollDelta * mouseScrollSensitivity
+        );
+
+        ApplyScaleMultiplier(scaleMultiplier);
+    }
+
+
+    // --------------------------------------------------
+    // KEYBOARD INPUT
+    // --------------------------------------------------
+
+    private void HandleKeyboardInput()
+    {
+        if (placedAnimal == null ||
+            Keyboard.current == null ||
+            isDragging ||
+            isPinching)
+        {
+            return;
+        }
 
         Vector2 movementInput = Vector2.zero;
-
 
         // Forward and backward movement.
         if (Keyboard.current.wKey.isPressed ||
@@ -244,7 +450,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             movementInput.y -= 1f;
         }
 
-
         // Left and right movement.
         if (Keyboard.current.aKey.isPressed ||
             Keyboard.current.leftArrowKey.isPressed)
@@ -258,53 +463,106 @@ public sealed class AnimalPlacementController : MonoBehaviour
             movementInput.x += 1f;
         }
 
+        // Move the animal relative to camera direction.
+        if (movementInput.sqrMagnitude > 0.01f)
+        {
+            movementInput.Normalize();
 
-        if (movementInput.sqrMagnitude < 0.01f)
+            Vector3 cameraForward = Vector3.ProjectOnPlane(
+                arCamera.transform.forward,
+                currentPlaneNormal
+            ).normalized;
+
+            Vector3 cameraRight = Vector3.ProjectOnPlane(
+                arCamera.transform.right,
+                currentPlaneNormal
+            ).normalized;
+
+            Vector3 movementDirection =
+                cameraRight * movementInput.x +
+                cameraForward * movementInput.y;
+
+            placedAnimal.transform.position +=
+                movementDirection *
+                keyboardMoveSpeed *
+                Time.deltaTime;
+        }
+
+
+        // Keyboard scaling.
+        bool zoomIn =
+            Keyboard.current.equalsKey.isPressed ||
+            Keyboard.current.numpadPlusKey.isPressed;
+
+        bool zoomOut =
+            Keyboard.current.minusKey.isPressed ||
+            Keyboard.current.numpadMinusKey.isPressed;
+
+        // Prevent simultaneous zooming in both directions.
+        if (zoomIn == zoomOut)
         {
             return;
         }
 
+        float direction = zoomIn ? 1f : -1f;
 
-        movementInput.Normalize();
+        float scaleMultiplier = Mathf.Exp(
+            direction *
+            keyboardScaleSpeed *
+            Time.deltaTime
+        );
 
-
-        // Calculate movement relative to camera direction
-        // and project it onto the detected AR plane.
-        Vector3 cameraForward = Vector3.ProjectOnPlane(
-            arCamera.transform.forward,
-            currentPlaneNormal
-        ).normalized;
-
-
-        Vector3 cameraRight = Vector3.ProjectOnPlane(
-            arCamera.transform.right,
-            currentPlaneNormal
-        ).normalized;
-
-
-        Vector3 movementDirection =
-            cameraRight * movementInput.x +
-            cameraForward * movementInput.y;
-
-
-        placedAnimal.transform.position +=
-            movementDirection *
-            keyboardMoveSpeed *
-            Time.deltaTime;
+        ApplyScaleMultiplier(scaleMultiplier);
     }
 
+
+    // --------------------------------------------------
+    // SHARED SCALING LOGIC
+    // --------------------------------------------------
+
+    private void ApplyScaleMultiplier(float multiplier)
+    {
+        if (placedAnimal == null)
+        {
+            return;
+        }
+
+        Vector3 currentScale =
+            placedAnimal.transform.localScale;
+
+        if (currentScale.x <= 0.001f)
+        {
+            return;
+        }
+
+        float targetScale = Mathf.Clamp(
+            currentScale.x * multiplier,
+            minimumObjectScale,
+            maximumObjectScale
+        );
+
+        float finalMultiplier =
+            targetScale / currentScale.x;
+
+        // Apply the same multiplier to every axis.
+        placedAnimal.transform.localScale =
+            currentScale * finalMultiplier;
+    }
+
+
+    // --------------------------------------------------
+    // OBJECT INTERACTION
+    // --------------------------------------------------
 
     private void BeginPointerInteraction(
         Vector2 screenPosition,
         bool isTouch,
         int touchId)
     {
-        // Ignore interactions with UI elements.
         if (IsPointerOverUI(screenPosition, isTouch, touchId))
         {
             return;
         }
-
 
         // Check whether the user pressed the animal itself.
         if (placedAnimal != null &&
@@ -314,12 +572,9 @@ public sealed class AnimalPlacementController : MonoBehaviour
             dragStartedWithTouch = isTouch;
             activeTouchId = touchId;
 
-
             dragPositionOffset = Vector3.zero;
             dragRotationOffset = Quaternion.identity;
 
-
-            // Preserve the original offset relative to the plane.
             if (TryGetPlanePose(
                 screenPosition,
                 out Pose startPose))
@@ -333,19 +588,18 @@ public sealed class AnimalPlacementController : MonoBehaviour
                     placedAnimal.transform.rotation;
             }
 
-
             Debug.Log("Animal dragging started.");
 
             return;
         }
 
-
         // Otherwise, try to find an AR plane.
-        if (!TryGetPlanePose(screenPosition, out Pose hitPose))
+        if (!TryGetPlanePose(
+            screenPosition,
+            out Pose hitPose))
         {
             return;
         }
-
 
         if (placedAnimal == null)
         {
@@ -356,17 +610,15 @@ public sealed class AnimalPlacementController : MonoBehaviour
                 hitPose.rotation
             );
 
-
             Debug.Log("Animal successfully placed.");
         }
         else
         {
-            // Preserve the previous tap-to-move functionality.
+            // Preserve tap-to-move functionality.
             placedAnimal.transform.SetPositionAndRotation(
                 hitPose.position,
                 hitPose.rotation
             );
-
 
             Debug.Log("Animal moved to a new position.");
         }
@@ -380,8 +632,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return;
         }
 
-
-        // Find the AR plane under the current pointer position.
         if (!TryGetPlanePose(
             screenPosition,
             out Pose hitPose))
@@ -389,8 +639,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return;
         }
 
-
-        // Update the animal position and rotation.
         placedAnimal.transform.SetPositionAndRotation(
             hitPose.position + dragPositionOffset,
             hitPose.rotation * dragRotationOffset
@@ -402,7 +650,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
     {
         Ray ray = arCamera.ScreenPointToRay(screenPosition);
 
-
         if (!Physics.Raycast(
             ray,
             out RaycastHit hit,
@@ -411,12 +658,8 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return false;
         }
 
-
         Transform hitTransform = hit.transform;
 
-
-        // The collider can be attached either to the root
-        // object or to one of its child objects.
         return hitTransform == placedAnimal.transform ||
                hitTransform.IsChildOf(placedAnimal.transform);
     }
@@ -432,14 +675,12 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return false;
         }
 
-
         if (isTouch)
         {
             return EventSystem.current.IsPointerOverGameObject(
                 touchId
             );
         }
-
 
         return EventSystem.current.IsPointerOverGameObject();
     }
@@ -451,28 +692,21 @@ public sealed class AnimalPlacementController : MonoBehaviour
     {
         pose = default;
 
-
         bool hasHit = raycastManager.Raycast(
             screenPosition,
             raycastHits,
             TrackableType.PlaneWithinPolygon
         );
 
-
         if (!hasHit || raycastHits.Count == 0)
         {
             return false;
         }
 
-
         pose = raycastHits[0].pose;
 
-
-        // Save the detected plane orientation
-        // for keyboard movement.
         currentPlaneNormal =
             pose.rotation * Vector3.up;
-
 
         return true;
     }
@@ -484,7 +718,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
         dragStartedWithTouch = false;
         activeTouchId = -1;
 
-
         Debug.Log("Animal dragging finished.");
     }
 
@@ -492,5 +725,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
     private void OnDisable()
     {
         EndDragging();
+        isPinching = false;
     }
 }
