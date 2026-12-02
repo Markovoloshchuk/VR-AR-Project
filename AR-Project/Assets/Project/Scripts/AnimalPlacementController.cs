@@ -52,6 +52,12 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
     private GameObject placedAnimal;
 
+    public Transform PlacedAnimalTransform =>
+        placedAnimal != null ? placedAnimal.transform : null;
+
+    public Transform ARCameraTransform =>
+        arCamera != null ? arCamera.transform : null;
+
     private bool isDragging;
     private bool dragStartedWithTouch;
     private int activeTouchId = -1;
