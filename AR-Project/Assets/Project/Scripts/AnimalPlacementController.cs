@@ -1,6 +1,7 @@
 
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
@@ -13,17 +14,13 @@ public sealed class AnimalPlacementController : MonoBehaviour
     [Header("Animal Prefab")]
     [SerializeField] private GameObject animalPrefab;
 
-    // Reusable collection for AR raycast results.
     private readonly List<ARRaycastHit> raycastHits =
         new List<ARRaycastHit>();
 
-    // Reference to the animal already placed in the scene.
     private GameObject placedAnimal;
 
     private void Awake()
     {
-        // Find ARRaycastManager automatically if it was not
-        // assigned in the Inspector.
         if (raycastManager == null)
         {
             raycastManager = GetComponent<ARRaycastManager>();
@@ -31,66 +28,36 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
         if (raycastManager == null)
         {
-            Debug.LogError(
-                "ARRaycastManager was not found on XR Origin.",
-                this
-            );
+            Debug.LogError("ARRaycastManager was not found.", this);
         }
 
         if (animalPrefab == null)
         {
-            Debug.LogError(
-                "Animal Prefab has not been assigned.",
-                this
-            );
+            Debug.LogError("Animal Prefab has not been assigned.", this);
         }
     }
 
     private void Update()
     {
-        // Make sure all required references are available.
         if (raycastManager == null || animalPrefab == null)
-        {
             return;
-        }
 
-        // Check whether a touchscreen is available.
-        if (Touchscreen.current == null)
-        {
+        if (!TryGetPressPosition(out Vector2 screenPosition))
             return;
-        }
 
-        var primaryTouch = Touchscreen.current.primaryTouch;
-
-        // React only to a new touch.
-        if (!primaryTouch.press.wasPressedThisFrame)
-        {
-            return;
-        }
-
-        // Get the screen coordinates of the touch.
-        Vector2 touchPosition =
-            primaryTouch.position.ReadValue();
-
-        // Check whether the touch hits a detected plane.
         bool hasHit = raycastManager.Raycast(
-            touchPosition,
+            screenPosition,
             raycastHits,
             TrackableType.PlaneWithinPolygon
         );
 
-        // Ignore touches that do not hit a detected plane.
         if (!hasHit)
-        {
             return;
-        }
 
-        // Get the position and rotation of the detected point.
         Pose hitPose = raycastHits[0].pose;
 
         if (placedAnimal == null)
         {
-            // First placement: create the animal.
             placedAnimal = Instantiate(
                 animalPrefab,
                 hitPose.position,
@@ -101,7 +68,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
         }
         else
         {
-            // Subsequent placements: move the existing animal.
             placedAnimal.transform.SetPositionAndRotation(
                 hitPose.position,
                 hitPose.rotation
@@ -109,5 +75,46 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
             Debug.Log("Animal successfully moved to a new position.");
         }
+    }
+
+    private bool TryGetPressPosition(out Vector2 position)
+    {
+        position = default;
+
+        // Touchscreen input: Android and iOS.
+        if (Touchscreen.current != null)
+        {
+            var touch = Touchscreen.current.primaryTouch;
+
+            if (touch.press.wasPressedThisFrame)
+            {
+                int touchId = touch.touchId.ReadValue();
+
+                if (EventSystem.current != null &&
+                    EventSystem.current.IsPointerOverGameObject(touchId))
+                {
+                    return false;
+                }
+
+                position = touch.position.ReadValue();
+                return true;
+            }
+        }
+
+        // Mouse input: Unity Editor / XR Simulation.
+        if (Mouse.current != null &&
+            Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            if (EventSystem.current != null &&
+                EventSystem.current.IsPointerOverGameObject())
+            {
+                return false;
+            }
+
+            position = Mouse.current.position.ReadValue();
+            return true;
+        }
+
+        return false;
     }
 }
