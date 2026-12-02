@@ -49,6 +49,10 @@ public sealed class AnimalPlacementController : MonoBehaviour
     [SerializeField, Min(0.0001f)]
     private float mouseScrollSensitivity = 0.001f;
 
+    [Header("Rotation Settings")]
+    [SerializeField, Min(0.01f)] private float pointerRotationSensitivity = 0.2f;
+    [SerializeField, Min(1f)] private float keyboardRotationSpeed = 90f;
+
 
     // Stores AR raycast results.
     private readonly List<ARRaycastHit> raycastHits =
@@ -68,10 +72,11 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
     // Pinch gesture state.
     private bool isPinching;
-
     private float initialPinchDistance;
-
     private Vector3 initialPinchScale;
+    private Vector2 previousPinchCenter;
+
+    private bool isMouseRotating;
 
 
     // Dragging offsets.
@@ -137,26 +142,16 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
     private void Update()
     {
-        if (raycastManager == null ||
-            arCamera == null ||
-            animalPrefab == null)
-        {
+        if (raycastManager == null || arCamera == null || animalPrefab == null)
             return;
-        }
 
-        // Pinch input has priority over single-finger input.
         bool pinchHandled = HandlePinchInput();
-
         if (!pinchHandled)
-        {
             HandleTouchInput();
-        }
 
-        // Mouse controls.
         HandleMouseInput();
+        HandleMouseRotationInput();
         HandleMouseScaleInput();
-
-        // Keyboard controls.
         HandleKeyboardInput();
     }
 
@@ -214,24 +209,20 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (Touchscreen.current == null)
         {
             isPinching = false;
+            previousPinchCenter = Vector2.zero;
             return false;
         }
 
         Vector2 firstTouchPosition = Vector2.zero;
         Vector2 secondTouchPosition = Vector2.zero;
-
         int firstTouchId = -1;
         int secondTouchId = -1;
-
         int activeTouchCount = 0;
 
-        // Find the first two active touches.
         foreach (var touch in Touchscreen.current.touches)
         {
             if (!touch.press.isPressed)
-            {
                 continue;
-            }
 
             if (activeTouchCount == 0)
             {
@@ -247,103 +238,129 @@ public sealed class AnimalPlacementController : MonoBehaviour
             activeTouchCount++;
         }
 
-        // Pinch requires exactly two or more active touches.
         if (activeTouchCount < 2)
         {
             if (isPinching)
             {
-                isPinching = false;
-                initialPinchDistance = 0f;
-
-                Debug.Log("Pinch gesture finished.");
+                Debug.Log("Two-finger gesture finished.");
             }
+
+            isPinching = false;
+            initialPinchDistance = 0f;
+            previousPinchCenter = Vector2.zero;
 
             return false;
         }
 
-        // Do not scale if no animal has been placed.
         if (placedAnimal == null)
         {
             isPinching = false;
             return true;
         }
 
-        // Ignore gestures performed over UI elements.
-        if (IsPointerOverUI(
-                firstTouchPosition,
-                true,
-                firstTouchId) ||
-            IsPointerOverUI(
-                secondTouchPosition,
-                true,
-                secondTouchId))
+        if (IsPointerOverUI(firstTouchPosition, true, firstTouchId) ||
+            IsPointerOverUI(secondTouchPosition, true, secondTouchId))
         {
             isPinching = false;
             return true;
         }
 
-        // Calculate the distance between two fingers.
         float currentDistance = Vector2.Distance(
             firstTouchPosition,
-            secondTouchPosition
-        );
+            secondTouchPosition);
 
         if (currentDistance < 0.001f)
-        {
             return true;
-        }
 
-        // Initialize the gesture when it starts.
+        Vector2 currentPinchCenter =
+            (firstTouchPosition + secondTouchPosition) * 0.5f;
+
         if (!isPinching)
         {
             isPinching = true;
 
-            // Stop dragging while using two fingers.
             isDragging = false;
             dragStartedWithTouch = false;
             activeTouchId = -1;
 
             initialPinchDistance = currentDistance;
+            initialPinchScale = placedAnimal.transform.localScale;
+            previousPinchCenter = currentPinchCenter;
 
-            initialPinchScale =
-                placedAnimal.transform.localScale;
-
-            Debug.Log("Pinch gesture started.");
+            Debug.Log("Two-finger gesture started.");
 
             return true;
         }
 
-        if (initialPinchDistance <= 0f ||
-            initialPinchScale.x <= 0f)
-        {
+        if (initialPinchDistance <= 0f || initialPinchScale.x <= 0f)
             return true;
-        }
 
-        // Calculate how much the distance between fingers changed.
-        float scaleMultiplier =
-            currentDistance / initialPinchDistance;
+        // Масштабування залежно від відстані між пальцями.
+        float scaleMultiplier = currentDistance / initialPinchDistance;
 
-        // Calculate the new scale using the original pinch scale.
-        float targetScale =
-            initialPinchScale.x * scaleMultiplier;
+        float targetScale = initialPinchScale.x * scaleMultiplier;
 
-        // Limit the object size.
         targetScale = Mathf.Clamp(
             targetScale,
             minimumObjectScale,
-            maximumObjectScale
-        );
+            maximumObjectScale);
 
-        // Preserve the original scale proportions.
-        float finalMultiplier =
-            targetScale / initialPinchScale.x;
+        float finalMultiplier = targetScale / initialPinchScale.x;
 
         placedAnimal.transform.localScale =
             initialPinchScale * finalMultiplier;
 
+        // Обертання залежно від переміщення центру між пальцями.
+        Vector2 centerDelta = currentPinchCenter - previousPinchCenter;
+
+        RotateFromPointerDelta(centerDelta);
+
+        previousPinchCenter = currentPinchCenter;
+
         return true;
     }
 
+    private void HandleMouseRotationInput()
+    {
+        if (Mouse.current == null)
+        {
+            isMouseRotating = false;
+            return;
+        }
+
+        var mouse = Mouse.current;
+
+        // Завершення обертання після відпускання правої кнопки.
+        if (mouse.rightButton.wasReleasedThisFrame && isMouseRotating)
+        {
+            isMouseRotating = false;
+            Debug.Log("Animal rotation finished.");
+        }
+
+        if (placedAnimal == null || isDragging || isPinching)
+            return;
+
+        // Початок обертання, якщо курсор знаходиться над конем.
+        if (mouse.rightButton.wasPressedThisFrame)
+        {
+            Vector2 screenPosition = mouse.position.ReadValue();
+
+            if (!IsPointerOverUI(screenPosition, false, -1) &&
+                IsPointerOverPlacedAnimal(screenPosition))
+            {
+                isMouseRotating = true;
+                Debug.Log("Animal rotation started.");
+            }
+        }
+
+        // Обертання відповідно до переміщення миші.
+        if (isMouseRotating && mouse.rightButton.isPressed)
+        {
+            Vector2 mouseDelta = mouse.delta.ReadValue();
+
+            RotateFromPointerDelta(mouseDelta);
+        }
+    }
 
     // --------------------------------------------------
     // MOUSE INPUT
@@ -391,8 +408,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
     private void HandleMouseScaleInput()
     {
         if (Mouse.current == null ||
-            placedAnimal == null ||
-            isDragging)
+            placedAnimal == null)
         {
             return;
         }
@@ -425,100 +441,162 @@ public sealed class AnimalPlacementController : MonoBehaviour
     // KEYBOARD INPUT
     // --------------------------------------------------
 
-    private void HandleKeyboardInput()
+  private void HandleKeyboardInput()
     {
         if (placedAnimal == null ||
             Keyboard.current == null ||
             isDragging ||
-            isPinching)
-        {
+            isPinching ||
+            isMouseRotating)
             return;
-        }
 
         Vector2 movementInput = Vector2.zero;
 
-        // Forward and backward movement.
+        // Переміщення об'єкта.
         if (Keyboard.current.wKey.isPressed ||
             Keyboard.current.upArrowKey.isPressed)
-        {
             movementInput.y += 1f;
-        }
 
         if (Keyboard.current.sKey.isPressed ||
             Keyboard.current.downArrowKey.isPressed)
-        {
             movementInput.y -= 1f;
-        }
 
-        // Left and right movement.
         if (Keyboard.current.aKey.isPressed ||
             Keyboard.current.leftArrowKey.isPressed)
-        {
             movementInput.x -= 1f;
-        }
 
         if (Keyboard.current.dKey.isPressed ||
             Keyboard.current.rightArrowKey.isPressed)
-        {
             movementInput.x += 1f;
-        }
 
-        // Move the animal relative to camera direction.
         if (movementInput.sqrMagnitude > 0.01f)
         {
             movementInput.Normalize();
 
             Vector3 cameraForward = Vector3.ProjectOnPlane(
                 arCamera.transform.forward,
-                currentPlaneNormal
-            ).normalized;
+                currentPlaneNormal).normalized;
 
             Vector3 cameraRight = Vector3.ProjectOnPlane(
                 arCamera.transform.right,
-                currentPlaneNormal
-            ).normalized;
+                currentPlaneNormal).normalized;
 
             Vector3 movementDirection =
                 cameraRight * movementInput.x +
                 cameraForward * movementInput.y;
 
             placedAnimal.transform.position +=
-                movementDirection *
-                keyboardMoveSpeed *
-                Time.deltaTime;
+                movementDirection * keyboardMoveSpeed * Time.deltaTime;
         }
 
+        // Обертання навколо вертикальної осі.
+        float verticalRotationInput = 0f;
 
-        // Keyboard scaling.
-        bool zoomIn =
-            Keyboard.current.equalsKey.isPressed ||
-            Keyboard.current.numpadPlusKey.isPressed;
+        if (Keyboard.current.zKey.isPressed)
+            verticalRotationInput -= 1f;
 
-        bool zoomOut =
-            Keyboard.current.minusKey.isPressed ||
-            Keyboard.current.numpadMinusKey.isPressed;
+        if (Keyboard.current.xKey.isPressed)
+            verticalRotationInput += 1f;
 
-        // Prevent simultaneous zooming in both directions.
-        if (zoomIn == zoomOut)
+        // Обертання навколо горизонтальної осі.
+        float horizontalRotationInput = 0f;
+
+        if (Keyboard.current.rKey.isPressed)
+            horizontalRotationInput += 1f;
+
+        if (Keyboard.current.fKey.isPressed)
+            horizontalRotationInput -= 1f;
+
+        if (verticalRotationInput != 0f ||
+            horizontalRotationInput != 0f)
         {
-            return;
+            float rotationAmount =
+                keyboardRotationSpeed * Time.deltaTime;
+
+            ApplyRotation(
+                verticalRotationInput * rotationAmount,
+                horizontalRotationInput * rotationAmount);
         }
+
+        // Масштабування клавіатурою.
+        bool zoomIn = Keyboard.current.equalsKey.isPressed ||
+                    Keyboard.current.numpadPlusKey.isPressed;
+
+        bool zoomOut = Keyboard.current.minusKey.isPressed ||
+                    Keyboard.current.numpadMinusKey.isPressed;
+
+        if (zoomIn == zoomOut)
+            return;
 
         float direction = zoomIn ? 1f : -1f;
 
         float scaleMultiplier = Mathf.Exp(
-            direction *
-            keyboardScaleSpeed *
-            Time.deltaTime
-        );
+            direction * keyboardScaleSpeed * Time.deltaTime);
 
         ApplyScaleMultiplier(scaleMultiplier);
     }
 
-
     // --------------------------------------------------
     // SHARED SCALING LOGIC
     // --------------------------------------------------
+
+    private void RotateFromPointerDelta(Vector2 pointerDelta)
+    {
+        if (placedAnimal == null)
+            return;
+
+        if (pointerDelta.sqrMagnitude < 0.0001f)
+            return;
+
+        float verticalRotation =
+            pointerDelta.x * pointerRotationSensitivity;
+
+        float horizontalRotation =
+            -pointerDelta.y * pointerRotationSensitivity;
+
+        ApplyRotation(verticalRotation, horizontalRotation);
+    }
+
+    private void ApplyRotation(
+        float verticalRotationDegrees,
+        float horizontalRotationDegrees)
+    {
+        if (placedAnimal == null || arCamera == null)
+            return;
+
+        // Вертикальна вісь світу Y.
+        Vector3 verticalAxis = Vector3.up;
+
+        // Горизонтальна вісь визначається напрямком камери,
+        // спроєктованим на горизонтальну площину.
+        Vector3 horizontalAxis = Vector3.ProjectOnPlane(
+            arCamera.transform.right,
+            Vector3.up);
+
+        if (horizontalAxis.sqrMagnitude < 0.001f)
+        {
+            horizontalAxis = Vector3.ProjectOnPlane(
+                arCamera.transform.forward,
+                Vector3.up);
+        }
+
+        if (horizontalAxis.sqrMagnitude < 0.001f)
+            horizontalAxis = Vector3.right;
+
+        horizontalAxis.Normalize();
+
+        // Обертання навколо вертикальної осі.
+        placedAnimal.transform.Rotate(
+            verticalAxis,
+            verticalRotationDegrees,
+            Space.World);
+
+        // Обертання навколо горизонтальної осі.
+        placedAnimal.transform.Rotate(
+            horizontalAxis,
+            horizontalRotationDegrees,
+            Space.World);
+    }
 
     private void ApplyScaleMultiplier(float multiplier)
     {
@@ -725,6 +803,10 @@ public sealed class AnimalPlacementController : MonoBehaviour
     private void OnDisable()
     {
         EndDragging();
+
         isPinching = false;
+        isMouseRotating = false;
+
+        previousPinchCenter = Vector2.zero;
     }
 }
