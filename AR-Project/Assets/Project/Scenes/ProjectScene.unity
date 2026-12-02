@@ -466,20 +466,20 @@ Light:
   m_Enabled: 1
   serializedVersion: 13
   m_Type: 1
-  m_Color: {r: 1, g: 0.95686275, b: 0.8392157, a: 1}
+  m_Color: {r: 0.8831845, g: 0.6247696, b: 0.28625444, a: 1}
   m_Intensity: 1
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
-    m_Type: 2
+    m_Type: 1
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
     m_Bias: 0.05
     m_NormalBias: 0.4
-    m_NearPlane: 0.2
+    m_NearPlane: 3.38
     m_CullingMatrixOverride:
       e00: 1
       e01: 0
@@ -529,13 +529,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 458735164}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.40821788, y: -0.23456968, z: 0.10938163, w: 0.8754261}
-  m_LocalPosition: {x: 0, y: 3, z: 0}
+  m_LocalRotation: {x: 0.2971616, y: 0.22483635, z: -0.48177382, w: 0.7931189}
+  m_LocalPosition: {x: -4.229926, y: 14.542201, z: -16.43085}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 50, y: -30, z: 0}
+  m_LocalEulerAnglesHint: {x: 43.473, y: 5.56, z: -60.334}
 --- !u!114 &458735167
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -581,6 +581,7 @@ GameObject:
   - component: {fileID: 598672787}
   - component: {fileID: 598672788}
   - component: {fileID: 598672789}
+  - component: {fileID: 598672790}
   m_Layer: 0
   m_Name: XR Origin (Mobile AR)
   m_TagString: Untagged
@@ -730,6 +731,27 @@ MonoBehaviour:
   followEnabled: 0
   cameraLocalOffset: {x: 0, y: -0.5, z: 2}
   matchCameraRotation: 0
+--- !u!114 &598672790
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 598672779}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68a4d78eae1e804af916de70cc9f89ab, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ARLightEstimationController
+  cameraManager: {fileID: 222038315}
+  sceneDirectionalLight: {fileID: 458735165}
+  brightnessMultiplier: 1
+  lumensToIntensityMultiplier: 0.001
+  minimumIntensity: 0.1
+  maximumIntensity: 3
+  smoothingSpeed: 5
+  logEstimationData: 1
+  logInterval: 2
 --- !u!1 &929676436
 GameObject:
   m_ObjectHideFlags: 0
