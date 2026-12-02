@@ -9,6 +9,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 6192775954170341491}
+  - component: {fileID: 295864301163567745}
   m_Layer: 0
   m_Name: PF_Horse
   m_TagString: Untagged
@@ -32,6 +33,27 @@ Transform:
   - {fileID: 9074728984870048379}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!65 &295864301163567745
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 302151808560460600}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1.1545727, y: 2.2947447, z: 2.7464538}
+  m_Center: {x: -0.07728625, y: 1.1794909, z: 0.0084888935}
 --- !u!1001 &225924049891670890
 PrefabInstance:
   m_ObjectHideFlags: 0
