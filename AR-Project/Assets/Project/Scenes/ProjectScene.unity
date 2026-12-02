@@ -133,6 +133,7 @@ GameObject:
   - component: {fileID: 222038315}
   - component: {fileID: 222038314}
   - component: {fileID: 222038313}
+  - component: {fileID: 222038318}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -361,6 +362,50 @@ Camera:
   m_OcclusionCulling: 1
   m_StereoConvergence: 10
   m_StereoSeparation: 0.022
+--- !u!114 &222038318
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 222038311}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a79441f348de89743a2939f4d699eac1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalCameraData
+  m_RenderShadows: 1
+  m_RequiresDepthTextureOption: 2
+  m_RequiresOpaqueTextureOption: 2
+  m_CameraType: 0
+  m_Cameras: []
+  m_RendererIndex: -1
+  m_VolumeLayerMask:
+    serializedVersion: 2
+    m_Bits: 1
+  m_VolumeTrigger: {fileID: 0}
+  m_VolumeFrameworkUpdateModeOption: 2
+  m_RenderPostProcessing: 0
+  m_Antialiasing: 0
+  m_AntialiasingQuality: 2
+  m_StopNaN: 0
+  m_Dithering: 0
+  m_ClearDepth: 1
+  m_AllowXRRendering: 1
+  m_AllowHDROutput: 1
+  m_UseScreenCoordOverride: 0
+  m_ScreenSizeOverride: {x: 0, y: 0, z: 0, w: 0}
+  m_ScreenCoordScaleBias: {x: 0, y: 0, z: 0, w: 0}
+  m_RequiresDepthTexture: 0
+  m_RequiresColorTexture: 0
+  m_TaaSettings:
+    m_Quality: 3
+    m_FrameInfluence: 0.1
+    m_JitterScale: 1
+    m_MipBias: 0
+    m_VarianceClampScale: 0.9
+    m_ContrastAdaptiveSharpening: 0
+  m_Version: 2
 --- !u!1 &411087773
 GameObject:
   m_ObjectHideFlags: 0
@@ -635,7 +680,22 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AnimalPlacementController
   raycastManager: {fileID: 598672780}
+  arCamera: {fileID: 222038317}
   animalPrefab: {fileID: 302151808560460600, guid: 2e05007d7edba113f8d83d935bf2abb2, type: 3}
+  raycastDistance: 100
+  keyboardMoveSpeed: 0.5
+  minimumObjectScale: 0.1
+  maximumObjectScale: 1
+  keyboardScaleSpeed: 1
+  mouseScrollSensitivity: 0.1
+  pointerRotationSensitivity: 0.2
+  keyboardRotationSpeed: 90
+  doubleTapTime: 0.35
+  doubleTapDistance: 80
+  appearanceTextures:
+  - {fileID: 2800000, guid: fa61cf224851f98ef9cb320a43a594ca, type: 3}
+  - {fileID: 2800000, guid: 74ba199bade7f51388002f8dbbc43061, type: 3}
+  - {fileID: 2800000, guid: 58e615f38bf6a5e1cbecd671984ced90, type: 3}
 --- !u!114 &598672788
 MonoBehaviour:
   m_ObjectHideFlags: 0

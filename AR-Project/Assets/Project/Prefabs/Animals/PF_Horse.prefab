@@ -62,6 +62,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 6192775954170341491}
     m_Modifications:
+    - target: {fileID: 4750427830928995551, guid: cfe502f2c9827a34e98c57021f8b625d, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: c83e79e5466c09143b04f078b3cb9f4e, type: 2}
     - target: {fileID: 8715658485210405534, guid: cfe502f2c9827a34e98c57021f8b625d, type: 3}
       propertyPath: m_Name
       value: SM_LowpolyAnimal_Horse
