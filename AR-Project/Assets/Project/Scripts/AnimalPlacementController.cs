@@ -17,13 +17,13 @@ public sealed class AnimalPlacementController : MonoBehaviour
     private readonly List<ARRaycastHit> raycastHits =
         new List<ARRaycastHit>();
 
-    // This version allows placing only one animal.
-    private bool hasPlacedAnimal;
+    // Reference to the animal already placed in the scene.
+    private GameObject placedAnimal;
 
     private void Awake()
     {
-        // Try to find ARRaycastManager on this GameObject
-        // if it was not assigned in the Inspector.
+        // Find ARRaycastManager automatically if it was not
+        // assigned in the Inspector.
         if (raycastManager == null)
         {
             raycastManager = GetComponent<ARRaycastManager>();
@@ -48,12 +48,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
     private void Update()
     {
-        // Do not create more than one animal.
-        if (hasPlacedAnimal)
-        {
-            return;
-        }
-
         // Make sure all required references are available.
         if (raycastManager == null || animalPrefab == null)
         {
@@ -85,6 +79,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
             TrackableType.PlaneWithinPolygon
         );
 
+        // Ignore touches that do not hit a detected plane.
         if (!hasHit)
         {
             return;
@@ -93,15 +88,26 @@ public sealed class AnimalPlacementController : MonoBehaviour
         // Get the position and rotation of the detected point.
         Pose hitPose = raycastHits[0].pose;
 
-        // Create the animal at the detected position.
-        Instantiate(
-            animalPrefab,
-            hitPose.position,
-            hitPose.rotation
-        );
+        if (placedAnimal == null)
+        {
+            // First placement: create the animal.
+            placedAnimal = Instantiate(
+                animalPrefab,
+                hitPose.position,
+                hitPose.rotation
+            );
 
-        hasPlacedAnimal = true;
+            Debug.Log("Animal successfully placed on the plane.");
+        }
+        else
+        {
+            // Subsequent placements: move the existing animal.
+            placedAnimal.transform.SetPositionAndRotation(
+                hitPose.position,
+                hitPose.rotation
+            );
 
-        Debug.Log("Animal successfully placed on the plane.");
+            Debug.Log("Animal successfully moved to a new position.");
+        }
     }
 }
