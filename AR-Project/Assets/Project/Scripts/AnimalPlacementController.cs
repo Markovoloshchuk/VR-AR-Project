@@ -1,4 +1,3 @@
-
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -7,11 +6,13 @@ using UnityEngine.InputSystem;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
 
+[DisallowMultipleComponent]
 public sealed class AnimalPlacementController : MonoBehaviour
 {
     [Header("AR Components")]
     [SerializeField] private ARRaycastManager raycastManager;
     [SerializeField] private Camera arCamera;
+    [SerializeField] private ARPlacementGuideController placementGuide;
 
     [Header("Animal Prefab")]
     [SerializeField] private GameObject animalPrefab;
@@ -44,11 +45,8 @@ public sealed class AnimalPlacementController : MonoBehaviour
     [SerializeField, Min(0f)] private float animationJumpHeight = 0.3f;
     [SerializeField, Min(0f)] private float animationSwayAngle = 8f;
 
-    private readonly List<ARRaycastHit> raycastHits =
-        new List<ARRaycastHit>();
-
-    private readonly List<Material> runtimeAnimalMaterials =
-        new List<Material>();
+    private readonly List<ARRaycastHit> raycastHits = new List<ARRaycastHit>();
+    private readonly List<Material> runtimeAnimalMaterials = new List<Material>();
 
     private GameObject placedAnimal;
 
@@ -109,39 +107,43 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (arCamera == null)
             arCamera = Camera.main;
 
+        if (placementGuide == null)
+            placementGuide = GetComponent<ARPlacementGuideController>();
+
         if (raycastManager == null)
             Debug.LogError("ARRaycastManager was not found.", this);
 
         if (arCamera == null)
             Debug.LogError("AR Camera was not found.", this);
 
-        if (animalPrefab == null)
-            Debug.LogError("Animal Prefab has not been assigned.", this);
+        if (placementGuide == null)
+        {
+            Debug.LogWarning(
+                "ARPlacementGuideController has not been assigned. " +
+                "The catalog placement button will require this reference.",
+                this);
+        }
 
+        // The catalog assigns the selected prefab at runtime.
+        // Therefore, an empty Animal Prefab field at startup is expected.
         if (!HasAnyAppearanceTexture())
         {
             Debug.LogWarning(
                 "No appearance textures have been assigned. " +
-                "Fill the Appearance Textures array in the Inspector.",
+                "Double-tap appearance switching will be unavailable.",
                 this);
         }
     }
 
     private void OnValidate()
     {
-        maximumObjectScale = Mathf.Max(
-            maximumObjectScale,
-            minimumObjectScale);
+        maximumObjectScale = Mathf.Max(maximumObjectScale, minimumObjectScale);
     }
 
     private void Update()
     {
-        if (raycastManager == null ||
-            arCamera == null ||
-            animalPrefab == null)
-        {
+        if (raycastManager == null || arCamera == null)
             return;
-        }
 
         ProcessPendingTapSequence();
 
@@ -153,6 +155,67 @@ public sealed class AnimalPlacementController : MonoBehaviour
         HandleMouseInput();
         HandleMouseScaleInput();
         HandleKeyboardInput();
+    }
+
+    // --------------------------------------------------
+    // CATALOG SELECTION AND BUTTON PLACEMENT
+    // --------------------------------------------------
+
+    public void SetAnimalPrefab(GameObject prefab)
+    {
+        animalPrefab = prefab;
+
+        if (prefab != null)
+        {
+            Debug.Log("Selected animal prefab: " + prefab.name, this);
+        }
+    }
+
+    public void PlaceSelectedAnimal()
+    {
+        if (animalPrefab == null)
+        {
+            Debug.LogWarning("No object has been selected from the catalog.", this);
+            return;
+        }
+
+        if (placementGuide == null)
+            placementGuide = GetComponent<ARPlacementGuideController>();
+
+        if (placementGuide == null)
+        {
+            Debug.LogError("ARPlacementGuideController was not found.", this);
+            return;
+        }
+
+        if (!placementGuide.TryGetCurrentPlacementPose(out Pose placementPose))
+        {
+            Debug.LogWarning("No valid placement surface is currently selected.", this);
+            return;
+        }
+
+        EndDragging();
+        StopAnimalAnimation();
+        ReleaseRuntimeMaterials();
+
+        if (placedAnimal != null)
+        {
+            Destroy(placedAnimal);
+            placedAnimal = null;
+        }
+
+        placedAnimal = Instantiate(
+            animalPrefab,
+            placementPose.position,
+            placementPose.rotation);
+
+        currentPlaneNormal = placementPose.rotation * Vector3.up;
+
+        PrepareAnimalMaterials();
+        PrepareAnimationTarget();
+        ResetTapSequence();
+
+        Debug.Log("Object successfully placed: " + animalPrefab.name, this);
     }
 
     // --------------------------------------------------
@@ -205,7 +268,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
         Vector2 firstTouchPosition = Vector2.zero;
         Vector2 secondTouchPosition = Vector2.zero;
-
         int firstTouchId = -1;
         int secondTouchId = -1;
         int activeTouchCount = 0;
@@ -237,7 +299,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             isPinching = false;
             initialPinchDistance = 0f;
             previousPinchCenter = Vector2.zero;
-
             return false;
         }
 
@@ -267,50 +328,34 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (!isPinching)
         {
             isPinching = true;
-
             isDragging = false;
             dragStartedWithTouch = false;
             activeTouchId = -1;
-
             initialPinchDistance = currentDistance;
             initialPinchScale = placedAnimal.transform.localScale;
             previousPinchCenter = currentPinchCenter;
 
             Debug.Log("Two-finger gesture started.");
-
             return true;
         }
 
-        if (initialPinchDistance <= 0f ||
-            initialPinchScale.x <= 0f)
-        {
+        if (initialPinchDistance <= 0f || initialPinchScale.x <= 0f)
             return true;
-        }
 
-        // Scaling.
-        float scaleMultiplier =
-            currentDistance / initialPinchDistance;
-
-        float targetScale =
-            initialPinchScale.x * scaleMultiplier;
-
+        // Scale the selected model.
+        float scaleMultiplier = currentDistance / initialPinchDistance;
+        float targetScale = initialPinchScale.x * scaleMultiplier;
         targetScale = Mathf.Clamp(
             targetScale,
             minimumObjectScale,
             maximumObjectScale);
 
-        float finalMultiplier =
-            targetScale / initialPinchScale.x;
+        float finalMultiplier = targetScale / initialPinchScale.x;
+        placedAnimal.transform.localScale = initialPinchScale * finalMultiplier;
 
-        placedAnimal.transform.localScale =
-            initialPinchScale * finalMultiplier;
-
-        // Rotation.
-        Vector2 centerDelta =
-            currentPinchCenter - previousPinchCenter;
-
+        // Rotate the model using the movement of the midpoint.
+        Vector2 centerDelta = currentPinchCenter - previousPinchCenter;
         RotateFromPointerDelta(centerDelta);
-
         previousPinchCenter = currentPinchCenter;
 
         return true;
@@ -356,12 +401,8 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
     private void HandleMouseScaleInput()
     {
-        if (Mouse.current == null ||
-            placedAnimal == null ||
-            isDragging)
-        {
+        if (Mouse.current == null || placedAnimal == null || isDragging)
             return;
-        }
 
         if (EventSystem.current != null &&
             EventSystem.current.IsPointerOverGameObject())
@@ -369,9 +410,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return;
         }
 
-        float scrollDelta =
-            Mouse.current.scroll.ReadValue().y;
-
+        float scrollDelta = Mouse.current.scroll.ReadValue().y;
         if (Mathf.Abs(scrollDelta) < 0.01f)
             return;
 
@@ -397,21 +436,16 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
         Vector2 movementInput = Vector2.zero;
 
-        // Movement.
-        if (Keyboard.current.wKey.isPressed ||
-            Keyboard.current.upArrowKey.isPressed)
+        if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed)
             movementInput.y += 1f;
 
-        if (Keyboard.current.sKey.isPressed ||
-            Keyboard.current.downArrowKey.isPressed)
+        if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed)
             movementInput.y -= 1f;
 
-        if (Keyboard.current.aKey.isPressed ||
-            Keyboard.current.leftArrowKey.isPressed)
+        if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed)
             movementInput.x -= 1f;
 
-        if (Keyboard.current.dKey.isPressed ||
-            Keyboard.current.rightArrowKey.isPressed)
+        if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed)
             movementInput.x += 1f;
 
         if (movementInput.sqrMagnitude > 0.01f)
@@ -434,30 +468,22 @@ public sealed class AnimalPlacementController : MonoBehaviour
                 movementDirection * keyboardMoveSpeed * Time.deltaTime;
         }
 
-        // Vertical-axis rotation: Z / X.
+        // Rotation: Z / X and R / F.
         float verticalRotationInput = 0f;
-
         if (Keyboard.current.zKey.isPressed)
             verticalRotationInput -= 1f;
-
         if (Keyboard.current.xKey.isPressed)
             verticalRotationInput += 1f;
 
-        // Horizontal-axis rotation: R / F.
         float horizontalRotationInput = 0f;
-
         if (Keyboard.current.rKey.isPressed)
             horizontalRotationInput += 1f;
-
         if (Keyboard.current.fKey.isPressed)
             horizontalRotationInput -= 1f;
 
-        if (verticalRotationInput != 0f ||
-            horizontalRotationInput != 0f)
+        if (verticalRotationInput != 0f || horizontalRotationInput != 0f)
         {
-            float rotationAmount =
-                keyboardRotationSpeed * Time.deltaTime;
-
+            float rotationAmount = keyboardRotationSpeed * Time.deltaTime;
             ApplyRotation(
                 verticalRotationInput * rotationAmount,
                 horizontalRotationInput * rotationAmount);
@@ -476,7 +502,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return;
 
         float direction = zoomIn ? 1f : -1f;
-
         float scaleMultiplier = Mathf.Exp(
             direction * keyboardScaleSpeed * Time.deltaTime);
 
@@ -489,21 +514,13 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
     private void RotateFromPointerDelta(Vector2 pointerDelta)
     {
-        if (placedAnimal == null ||
-            pointerDelta.sqrMagnitude < 0.0001f)
-        {
+        if (placedAnimal == null || pointerDelta.sqrMagnitude < 0.0001f)
             return;
-        }
 
-        float verticalRotation =
-            pointerDelta.x * pointerRotationSensitivity;
+        float verticalRotation = pointerDelta.x * pointerRotationSensitivity;
+        float horizontalRotation = -pointerDelta.y * pointerRotationSensitivity;
 
-        float horizontalRotation =
-            -pointerDelta.y * pointerRotationSensitivity;
-
-        ApplyRotation(
-            verticalRotation,
-            horizontalRotation);
+        ApplyRotation(verticalRotation, horizontalRotation);
     }
 
     private void ApplyRotation(
@@ -514,7 +531,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return;
 
         Vector3 verticalAxis = Vector3.up;
-
         Vector3 horizontalAxis = Vector3.ProjectOnPlane(
             arCamera.transform.right,
             Vector3.up);
@@ -551,9 +567,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (placedAnimal == null)
             return;
 
-        Vector3 currentScale =
-            placedAnimal.transform.localScale;
-
+        Vector3 currentScale = placedAnimal.transform.localScale;
         if (currentScale.x <= 0.001f)
             return;
 
@@ -562,15 +576,12 @@ public sealed class AnimalPlacementController : MonoBehaviour
             minimumObjectScale,
             maximumObjectScale);
 
-        float finalMultiplier =
-            targetScale / currentScale.x;
-
-        placedAnimal.transform.localScale =
-            currentScale * finalMultiplier;
+        float finalMultiplier = targetScale / currentScale.x;
+        placedAnimal.transform.localScale = currentScale * finalMultiplier;
     }
 
     // --------------------------------------------------
-    // OBJECT PLACEMENT AND DRAGGING
+    // OBJECT DRAGGING (PLACEMENT IS VIA THE UI BUTTON)
     // --------------------------------------------------
 
     private void BeginPointerInteraction(
@@ -581,55 +592,33 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (IsPointerOverUI(screenPosition, isTouch, touchId))
             return;
 
-        if (placedAnimal != null &&
-            IsPointerOverPlacedAnimal(screenPosition))
+        // A pointer may start dragging only when it hits the placed model.
+        // Tapping an empty plane no longer creates or relocates an object.
+        if (placedAnimal == null || !IsPointerOverPlacedAnimal(screenPosition))
         {
-            RegisterObjectTap(screenPosition);
-
-            isDragging = true;
-            dragStartedWithTouch = isTouch;
-            activeTouchId = touchId;
-
-            dragPositionOffset = Vector3.zero;
-            dragRotationOffset = Quaternion.identity;
-
-            if (TryGetPlanePose(screenPosition, out Pose startPose))
-            {
-                dragPositionOffset =
-                    placedAnimal.transform.position - startPose.position;
-
-                dragRotationOffset =
-                    Quaternion.Inverse(startPose.rotation) *
-                    placedAnimal.transform.rotation;
-            }
-
-            Debug.Log("Animal dragging started.");
+            ResetTapSequence();
             return;
         }
 
-        if (!TryGetPlanePose(screenPosition, out Pose hitPose))
-            return;
+        RegisterObjectTap(screenPosition);
 
-        if (placedAnimal == null)
+        isDragging = true;
+        dragStartedWithTouch = isTouch;
+        activeTouchId = touchId;
+        dragPositionOffset = Vector3.zero;
+        dragRotationOffset = Quaternion.identity;
+
+        if (TryGetPlanePose(screenPosition, out Pose startPose))
         {
-            placedAnimal = Instantiate(
-                animalPrefab,
-                hitPose.position,
-                hitPose.rotation);
+            dragPositionOffset =
+                placedAnimal.transform.position - startPose.position;
 
-            PrepareAnimalMaterials();
-            PrepareAnimationTarget();
-
-            Debug.Log("Animal successfully placed.");
-        }
-        else
-        {
-            placedAnimal.transform.SetPositionAndRotation(
-                hitPose.position,
-                hitPose.rotation);
+            dragRotationOffset =
+                Quaternion.Inverse(startPose.rotation) *
+                placedAnimal.transform.rotation;
         }
 
-        ResetTapSequence();
+        Debug.Log("Animal dragging started.");
     }
 
     private void MovePlacedAnimal(Vector2 screenPosition)
@@ -649,13 +638,8 @@ public sealed class AnimalPlacementController : MonoBehaviour
     {
         Ray ray = arCamera.ScreenPointToRay(screenPosition);
 
-        if (!Physics.Raycast(
-            ray,
-            out RaycastHit hit,
-            raycastDistance))
-        {
+        if (!Physics.Raycast(ray, out RaycastHit hit, raycastDistance))
             return false;
-        }
 
         Transform hitTransform = hit.transform;
 
@@ -674,30 +658,24 @@ public sealed class AnimalPlacementController : MonoBehaviour
         bool continuesSequence =
             tapSequenceCount > 0 &&
             currentTime - lastTapTime <= doubleTapTime &&
-            Vector2.Distance(
-                screenPosition,
-                lastTapPosition) <= doubleTapDistance;
+            Vector2.Distance(screenPosition, lastTapPosition) <= doubleTapDistance;
 
         if (!continuesSequence)
             tapSequenceCount = 0;
 
         tapSequenceCount++;
-
         lastTapTime = currentTime;
         lastTapPosition = screenPosition;
 
         if (tapSequenceCount >= 3)
         {
             ResetTapSequence();
-
             Debug.Log("Triple tap detected. Starting animal animation.");
-
             StartAnimalAnimation();
         }
         else if (tapSequenceCount == 2)
         {
-            Debug.Log(
-                "Second tap detected. Waiting briefly for a possible third tap.");
+            Debug.Log("Second tap detected. Waiting for a possible third tap.");
         }
     }
 
@@ -712,7 +690,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (tapSequenceCount == 2)
         {
             ChangeAnimalAppearance();
-
             Debug.Log("Double tap confirmed. Appearance changed.");
         }
 
@@ -738,20 +715,14 @@ public sealed class AnimalPlacementController : MonoBehaviour
         Renderer modelRenderer =
             placedAnimal.GetComponentInChildren<Renderer>(true);
 
-        if (modelRenderer != null)
-            animationTarget = modelRenderer.transform;
-        else
-            animationTarget = placedAnimal.transform;
+        animationTarget = modelRenderer != null
+            ? modelRenderer.transform
+            : placedAnimal.transform;
 
-        animationTargetStartPosition =
-            animationTarget.localPosition;
+        animationTargetStartPosition = animationTarget.localPosition;
+        animationTargetStartRotation = animationTarget.localRotation;
 
-        animationTargetStartRotation =
-            animationTarget.localRotation;
-
-        Debug.Log(
-            "Animation target prepared: " +
-            animationTarget.name + ".");
+        Debug.Log("Animation target prepared: " + animationTarget.name + ".");
     }
 
     // --------------------------------------------------
@@ -771,12 +742,10 @@ public sealed class AnimalPlacementController : MonoBehaviour
             Debug.LogWarning(
                 "Could not find a Transform for animal animation.",
                 this);
-
             return;
         }
 
         StopAnimalAnimation();
-
         animationCoroutine = StartCoroutine(PlayAnimalAnimation());
     }
 
@@ -792,23 +761,16 @@ public sealed class AnimalPlacementController : MonoBehaviour
             if (animationTarget == null)
                 break;
 
-            float normalizedTime =
-                Mathf.Clamp01(elapsedTime / animationDuration);
+            float normalizedTime = Mathf.Clamp01(elapsedTime / animationDuration);
 
-            // Two small jumps during the animation.
             float jumpAmount = Mathf.Abs(
                 Mathf.Sin(normalizedTime * Mathf.PI * 2f));
 
-            // One complete turn around the model's vertical axis.
-            float rotationProgress =
-                Mathf.SmoothStep(0f, 1f, normalizedTime);
-
+            float rotationProgress = Mathf.SmoothStep(0f, 1f, normalizedTime);
             float yawAngle = 360f * rotationProgress;
 
-            // A slight playful sway while jumping.
             float swayAngle =
-                Mathf.Sin(normalizedTime * Mathf.PI * 4f) *
-                animationSwayAngle;
+                Mathf.Sin(normalizedTime * Mathf.PI * 4f) * animationSwayAngle;
 
             animationTarget.localPosition =
                 animationTargetStartPosition +
@@ -819,14 +781,11 @@ public sealed class AnimalPlacementController : MonoBehaviour
                 Quaternion.Euler(0f, yawAngle, swayAngle);
 
             elapsedTime += Time.deltaTime;
-
             yield return null;
         }
 
         RestoreAnimationTargetPose();
-
         animationCoroutine = null;
-
         Debug.Log("Animal animation finished.");
     }
 
@@ -835,11 +794,8 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (animationTarget == null)
             return;
 
-        animationTarget.localPosition =
-            animationTargetStartPosition;
-
-        animationTarget.localRotation =
-            animationTargetStartRotation;
+        animationTarget.localPosition = animationTargetStartPosition;
+        animationTarget.localRotation = animationTargetStartRotation;
     }
 
     private void StopAnimalAnimation()
@@ -870,38 +826,30 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (renderers.Length == 0)
         {
             Debug.LogWarning(
-                "No Renderer components were found in the animal Prefab.",
+                "No Renderer components were found in the selected Prefab.",
                 placedAnimal);
-
             return;
         }
 
         foreach (Renderer targetRenderer in renderers)
         {
             targetRenderer.SetPropertyBlock(null);
-
             Material[] materials = targetRenderer.materials;
 
             for (int i = 0; i < materials.Length; i++)
             {
                 targetRenderer.SetPropertyBlock(null, i);
-
                 Material targetMaterial = materials[i];
 
-                if (targetMaterial == null)
+                if (targetMaterial == null || runtimeAnimalMaterials.Contains(targetMaterial))
                     continue;
 
-                if (!runtimeAnimalMaterials.Contains(targetMaterial))
-                {
-                    runtimeAnimalMaterials.Add(targetMaterial);
+                runtimeAnimalMaterials.Add(targetMaterial);
 
-                    Debug.Log(
-                        "Found animal material: " +
-                        targetMaterial.name +
-                        ". Shader: " +
-                        targetMaterial.shader.name,
-                        targetMaterial);
-                }
+                Debug.Log(
+                    "Found animal material: " + targetMaterial.name +
+                    ". Shader: " + targetMaterial.shader.name,
+                    targetMaterial);
             }
         }
 
@@ -909,10 +857,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
             "Animal runtime materials prepared. Material count: " +
             runtimeAnimalMaterials.Count + ".");
     }
-
-    // --------------------------------------------------
-    // TEXTURE PROPERTY DETECTION
-    // --------------------------------------------------
 
     private bool IsLikelyMainTextureProperty(string propertyName)
     {
@@ -941,10 +885,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
                lowerName.Contains("color");
     }
 
-    // --------------------------------------------------
-    // TEXTURE SWITCHING
-    // --------------------------------------------------
-
     private bool HasAnyAppearanceTexture()
     {
         if (appearanceTextures == null)
@@ -961,19 +901,13 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
     private int FindNextAppearanceIndex()
     {
-        if (appearanceTextures == null ||
-            appearanceTextures.Length == 0)
-        {
+        if (appearanceTextures == null || appearanceTextures.Length == 0)
             return -1;
-        }
 
-        for (int offset = 1;
-             offset <= appearanceTextures.Length;
-             offset++)
+        for (int offset = 1; offset <= appearanceTextures.Length; offset++)
         {
             int candidateIndex =
-                (currentAppearanceIndex + offset) %
-                appearanceTextures.Length;
+                (currentAppearanceIndex + offset) % appearanceTextures.Length;
 
             if (appearanceTextures[candidateIndex] != null)
                 return candidateIndex;
@@ -989,8 +923,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (targetMaterial == null || selectedTexture == null)
             return 0;
 
-        HashSet<string> propertiesToUpdate =
-            new HashSet<string>();
+        HashSet<string> propertiesToUpdate = new HashSet<string>();
 
         foreach (string propertyName in MainTexturePropertyCandidates)
         {
@@ -998,8 +931,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
                 propertiesToUpdate.Add(propertyName);
         }
 
-        string[] allTextureProperties =
-            targetMaterial.GetTexturePropertyNames();
+        string[] allTextureProperties = targetMaterial.GetTexturePropertyNames();
 
         foreach (string propertyName in allTextureProperties)
         {
@@ -1014,9 +946,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
             if (!targetMaterial.HasProperty(propertyName))
                 continue;
 
-            targetMaterial.SetTexture(
-                propertyName,
-                selectedTexture);
+            targetMaterial.SetTexture(propertyName, selectedTexture);
 
             if (targetMaterial.GetTexture(propertyName) == selectedTexture)
                 updatedPropertyCount++;
@@ -1057,39 +987,26 @@ public sealed class AnimalPlacementController : MonoBehaviour
         if (placedAnimal == null)
             return;
 
-        if (appearanceTextures == null ||
-            appearanceTextures.Length == 0)
+        if (appearanceTextures == null || appearanceTextures.Length == 0)
         {
-            Debug.LogWarning(
-                "Assign appearance textures in the Inspector.",
-                this);
-
+            Debug.LogWarning("Assign appearance textures in the Inspector.", this);
             return;
         }
 
         if (runtimeAnimalMaterials.Count == 0)
         {
-            Debug.LogWarning(
-                "Animal materials were not prepared.",
-                this);
-
+            Debug.LogWarning("Animal materials were not prepared.", this);
             return;
         }
 
         int nextIndex = FindNextAppearanceIndex();
-
         if (nextIndex < 0)
         {
-            Debug.LogWarning(
-                "All appearance texture slots are empty.",
-                this);
-
+            Debug.LogWarning("All appearance texture slots are empty.", this);
             return;
         }
 
-        Texture2D selectedTexture =
-            appearanceTextures[nextIndex];
-
+        Texture2D selectedTexture = appearanceTextures[nextIndex];
         int updatedMaterialCount = 0;
 
         foreach (Material targetMaterial in runtimeAnimalMaterials)
@@ -1104,10 +1021,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
         if (updatedMaterialCount == 0)
         {
-            Debug.LogError(
-                "Texture was not applied to any animal material.",
-                this);
-
+            Debug.LogError("Texture was not applied to any animal material.", this);
             return;
         }
 
@@ -1115,10 +1029,8 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
         Debug.Log(
             "Animal appearance changed to texture " +
-            (currentAppearanceIndex + 1) +
-            ": " + selectedTexture.name +
-            ". Updated materials: " +
-            updatedMaterialCount + ".");
+            (currentAppearanceIndex + 1) + ": " + selectedTexture.name +
+            ". Updated materials: " + updatedMaterialCount + ".");
     }
 
     // --------------------------------------------------
@@ -1139,11 +1051,12 @@ public sealed class AnimalPlacementController : MonoBehaviour
         return EventSystem.current.IsPointerOverGameObject();
     }
 
-    private bool TryGetPlanePose(
-        Vector2 screenPosition,
-        out Pose pose)
+    private bool TryGetPlanePose(Vector2 screenPosition, out Pose pose)
     {
         pose = default;
+
+        if (raycastManager == null)
+            return false;
 
         bool hasHit = raycastManager.Raycast(
             screenPosition,
@@ -1154,9 +1067,7 @@ public sealed class AnimalPlacementController : MonoBehaviour
             return false;
 
         pose = raycastHits[0].pose;
-
         currentPlaneNormal = pose.rotation * Vector3.up;
-
         return true;
     }
 
@@ -1169,8 +1080,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
         isDragging = false;
         dragStartedWithTouch = false;
         activeTouchId = -1;
-
-        Debug.Log("Animal dragging finished.");
     }
 
     private void ReleaseRuntimeMaterials()
@@ -1191,7 +1100,6 @@ public sealed class AnimalPlacementController : MonoBehaviour
 
         isPinching = false;
         previousPinchCenter = Vector2.zero;
-
         ResetTapSequence();
     }
 
