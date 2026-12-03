@@ -268,3 +268,4 @@ public sealed class AnimalCatalogController : MonoBehaviour
         selectedObjectText.text = "Вибрано: " + selectedObjectName;
     }
 }
+ 
