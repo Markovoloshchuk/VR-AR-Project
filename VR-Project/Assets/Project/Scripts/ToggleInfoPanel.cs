@@ -6,7 +6,7 @@ public class ToggleInfoPanel : MonoBehaviour
     [SerializeField]
     private GameObject infoPanel;
 
-    public void TogglePanel()
+    private void Awake()
     {
         if (infoPanel == null)
         {
@@ -14,6 +14,30 @@ public class ToggleInfoPanel : MonoBehaviour
             return;
         }
 
-        infoPanel.SetActive(!infoPanel.activeSelf);
+        infoPanel.SetActive(false);
+    }
+
+    public void ShowPanel()
+    {
+        if (infoPanel != null)
+        {
+            infoPanel.SetActive(true);
+        }
+    }
+
+    public void HidePanel()
+    {
+        if (infoPanel != null)
+        {
+            infoPanel.SetActive(false);
+        }
+    }
+
+    public void TogglePanel()
+    {
+        if (infoPanel != null)
+        {
+            infoPanel.SetActive(!infoPanel.activeSelf);
+        }
     }
 }
